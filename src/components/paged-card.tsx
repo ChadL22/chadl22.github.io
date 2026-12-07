@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 export interface CardPage {
@@ -24,6 +24,7 @@ export function PagedCard({
   prevLabel = "Previous",
   nextLabel = "Next",
   bodyHeight = PAGED_CARD_BODY_HEIGHT,
+  peekItems,
 }: {
   pages: CardPage[];
   ariaLabel: string;
@@ -32,8 +33,12 @@ export function PagedCard({
   // "auto" sizes the body to the tallest page so pages don't jump and nothing is left blank.
   // "first" sizes it to the first page; longer pages scroll inside that height.
   bodyHeight?: string;
+  // With bodyHeight "first": show only this many items of the first page; every page
+  // is cut to that same height and scrolls to reveal the rest.
+  peekItems?: number;
 }) {
   const [page, setPage] = useState(0);
+  const [peekHeight, setPeekHeight] = useState<number | null>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
   // Trackpad (horizontal wheel) swipes
   const wheel = useRef({ accum: 0, lastAt: 0, lockedUntil: 0 });
@@ -145,7 +150,18 @@ export function PagedCard({
         </div>
       ) : null}
 
-      {bodyHeight === "first" ? (
+      {bodyHeight === "first" && peekItems ? (
+        // Height of the first page's first `peekItems` items; the rest scrolls into view
+        <ScrollBody
+          key={page}
+          className="relative -mb-px" // relative: items are measured from its top
+          height={peekHeight}
+          peekItems={peekItems}
+          onMeasure={page === 0 ? setPeekHeight : undefined}
+        >
+          {current.content}
+        </ScrollBody>
+      ) : bodyHeight === "first" ? (
         // The first page stays in the flow (hidden when another page is showing) so it
         // fixes the height; any other page is laid over it and scrolls if it's longer.
         <div className="relative -mb-px">
@@ -204,22 +220,66 @@ export function PagedCard({
   );
 }
 
-/** Vertical scroller that fades its bottom edge while there's more to scroll to. */
-function ScrollBody({ children, className = "" }: { children: ReactNode; className?: string }) {
+/**
+ * Vertical scroller that fades its bottom edge while there's more to scroll to.
+ * With onMeasure, it reports the height of its first `peekItems` items (the
+ * children of its content's top element) so the card can be cut to that size.
+ */
+function ScrollBody({
+  children,
+  className = "",
+  height,
+  peekItems,
+  onMeasure,
+}: {
+  children: ReactNode;
+  className?: string;
+  height?: number | null;
+  peekItems?: number;
+  onMeasure?: (h: number) => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   const update = () => {
     const el = ref.current;
     if (el) setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 2);
   };
-  useEffect(update, []);
+
+  // Measure before paint so the card never flashes at full height
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 2);
+    const measure = () => {
+      if (!onMeasure || !peekItems) return;
+      const list = el.firstElementChild;
+      const items = list ? (Array.from(list.children) as HTMLElement[]) : [];
+      if (items.length === 0) return;
+      const last = items[Math.min(peekItems, items.length) - 1];
+      onMeasure(last.offsetTop + last.offsetHeight);
+    };
+    measure();
+    check();
+    // Re-measure when the width changes (text rewraps) or the content changes
+    const ro = new ResizeObserver(() => {
+      measure();
+      check();
+    });
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, [onMeasure, peekItems]);
+
   const fade = "linear-gradient(to bottom, black calc(100% - 2.5rem), transparent)";
   return (
     <div
       ref={ref}
       onScroll={update}
       className={`overflow-y-auto overscroll-contain ${className}`}
-      style={more ? { maskImage: fade, WebkitMaskImage: fade } : undefined}
+      style={{
+        ...(height ? { height } : {}),
+        ...(more ? { maskImage: fade, WebkitMaskImage: fade } : {}),
+      }}
     >
       {children}
     </div>

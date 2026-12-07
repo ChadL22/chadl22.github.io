@@ -71,10 +71,11 @@ export default function Home() {
                   return (
                     experienceData.length > 0 && (
                       <SectionCard key={sectionName} id="experience" title="Experience" boxed={false}>
-                        {/* Current roles, then every past role on one page that scrolls */}
+                        {/* Current roles, then past roles: three show at a time, scroll for the rest */}
                         <PagedCard
                           ariaLabel="Experience"
                           bodyHeight="first"
+                          peekItems={3}
                           pages={[
                             { label: "Current", list: experienceData.filter((e) => e.date) },
                             { label: "Previous", list: experienceData.filter((e) => !e.date) },
